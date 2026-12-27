@@ -22,7 +22,7 @@ A standalone, local-first, multi-floor **3D isometric office** for managing real
 ### Ubuntu / Linux
 
 ```bash
-git clone <your-repo-url> spatial-office
+git clone https://github.com/guwoh/spatial-office.git spatial-office
 cd spatial-office
 npm install
 npm run build
@@ -42,7 +42,7 @@ Then open **http://127.0.0.1:47831** in your browser.
 ### Windows (PowerShell / CMD)
 
 ```powershell
-git clone <your-repo-url> spatial-office
+git clone https://github.com/guwoh/spatial-office.git spatial-office
 cd spatial-office
 npm install
 npm run build
