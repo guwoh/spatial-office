@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   PROTOCOL_VERSION,
   applyRoomPatch,
@@ -284,8 +284,10 @@ export function useEngineConnection() {
     };
   }, [sendCommand, reportError, clearError]);
 
-  const rooms = Object.values(roomsMap).sort((a, b) =>
-    a.roomId.localeCompare(b.roomId),
+  const rooms = useMemo(
+    () =>
+      Object.values(roomsMap).sort((a, b) => a.roomId.localeCompare(b.roomId)),
+    [roomsMap],
   );
 
   return {

@@ -98,6 +98,7 @@ interface RoomRuntime {
   watcher: WorkspaceWatcher | null;
   taskCompletedInRun: boolean;
   hadTaskInRun: boolean;
+  lastActivityEmitMs: number;
 }
 
 /**
@@ -189,6 +190,7 @@ export class EngineCore {
         watcher: null,
         taskCompletedInRun: false,
         hadTaskInRun: false,
+        lastActivityEmitMs: 0,
       });
     }
 
@@ -821,6 +823,7 @@ export class EngineCore {
       watcher: null,
       taskCompletedInRun: false,
       hadTaskInRun: false,
+      lastActivityEmitMs: 0,
     };
 
     const nowIso = this.clock.nowIso();
@@ -1065,6 +1068,7 @@ export class EngineCore {
       watcher: null,
       taskCompletedInRun: false,
       hadTaskInRun: false,
+      lastActivityEmitMs: 0,
     };
     this.rooms.set(config.roomId, runtime);
     const state = machine.getState();
@@ -1741,7 +1745,17 @@ export class EngineCore {
       }
       const tr = rt.machine.applyAdapterEvent(runId, ev);
       if (tr) {
-        this.persistAndEmit(rt, tr);
+        const isPureActivityHeartbeat = ev.type === 'activity' && tr.fromStatus === tr.toStatus;
+        if (isPureActivityHeartbeat) {
+          const nowMs = this.clock.nowMs();
+          if (nowMs - rt.lastActivityEmitMs < 1500) {
+            continue;
+          }
+          rt.lastActivityEmitMs = nowMs;
+          this.persistAndEmit(rt, tr, false);
+        } else {
+          this.persistAndEmit(rt, tr, true);
+        }
       }
     }
   }
@@ -1821,10 +1835,16 @@ export class EngineCore {
     }
   }
 
-  private persistAndEmit(rt: RoomRuntime, record: StateTransitionRecord): void {
+  private persistAndEmit(
+    rt: RoomRuntime,
+    record: StateTransitionRecord,
+    persistToDb = true,
+  ): void {
     const state = rt.machine.getState();
-    this.db.upsertRoom(state, record.timestamp);
-    this.db.recordTransition(record);
+    if (persistToDb) {
+      this.db.upsertRoom(state, record.timestamp);
+      this.db.recordTransition(record);
+    }
     for (const listener of this.listeners) {
       listener.onRoomTransition?.(record, state);
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Application, Container, Graphics, Polygon, Text } from 'pixi.js';
 import type { RoomState } from '@spatial-office/protocol';
 import { STATUS_META, getStatusMeta, formatElapsed } from '../utils/format';
@@ -11,6 +11,7 @@ import {
 
 type VisualStyle = 'cc0' | 'vector';
 const VISUAL_STYLE_STORAGE_KEY = 'sas.visualStyle';
+const ECO_MODE_STORAGE_KEY = 'sas.ecoMode';
 
 function loadSavedVisualStyle(): VisualStyle {
   try {
@@ -22,6 +23,17 @@ function loadSavedVisualStyle(): VisualStyle {
   return 'cc0';
 }
 
+function loadSavedEcoMode(): boolean {
+  try {
+    const saved = window.localStorage.getItem(ECO_MODE_STORAGE_KEY);
+    if (saved === '0') return false;
+    if (saved === '1') return true;
+  } catch {
+    // ignore storage failures
+  }
+  return true;
+}
+
 interface SpatialOfficeCanvasProps {
   rooms: RoomState[];
   selectedRoomId: string | null;
@@ -29,7 +41,8 @@ interface SpatialOfficeCanvasProps {
   nowMs: number;
   connectionStatus: string;
   floors?: FloorGroup[];
-  activeFloorKey?: string; // 'BUILDING' (all stacked floors) or a specific floor.key
+  activeFloorKey?: string;
+  paused?: boolean;
   onSelectFloor?: (floorKey: string) => void;
   onAddFloor?: () => void;
   onAddRoomToFloor?: (cwd: string, floorKey?: string) => void;
@@ -82,6 +95,7 @@ interface FloorRenderEntry {
   signBadgeText: Text;
   signLabelText: Text;
   signCountText: Text;
+  lastBlinkStep?: number;
 }
 
 interface RoomRenderEntry {
@@ -97,6 +111,8 @@ interface RoomRenderEntry {
   boundsKey: string;
   visualKey: string;
   isOuterBackLeft: boolean;
+  lastBlinkBright?: boolean;
+  staticDynamicDone?: boolean;
   container: Container;
   staticLayer: Graphics;
   cc0FloorLayer: Container;
@@ -2676,7 +2692,7 @@ function drawFloorSignPlaque(
   g.fill({ color: waitingCount > 0 ? 0xfca5a5 : 0xf3c89c, alpha: 0.96 });
 }
 
-export function SpatialOfficeCanvas({
+export const SpatialOfficeCanvas = memo(function SpatialOfficeCanvas({
   rooms,
   selectedRoomId,
   onSelectRoom,
@@ -2684,6 +2700,7 @@ export function SpatialOfficeCanvas({
   connectionStatus,
   floors = [],
   activeFloorKey = 'BUILDING',
+  paused = false,
   onSelectFloor,
   onAddFloor,
   onAddRoomToFloor,
@@ -2694,6 +2711,28 @@ export function SpatialOfficeCanvas({
   );
   const layoutRef = useRef<BuildingLayout>(layout);
   layoutRef.current = layout;
+  const nowMsRef = useRef<number>(nowMs);
+  nowMsRef.current = nowMs;
+  const pausedRef = useRef<boolean>(paused);
+  pausedRef.current = paused;
+  const windowFocusedRef = useRef<boolean>(
+    typeof document !== 'undefined' ? document.hasFocus() : true,
+  );
+  const [ecoMode, setEcoMode] = useState<boolean>(loadSavedEcoMode);
+  const ecoModeRef = useRef<boolean>(ecoMode);
+  ecoModeRef.current = ecoMode;
+  const hasActiveAnimRooms = useMemo(
+    () =>
+      rooms.some(
+        (r) =>
+          r.status === 'WORKING' ||
+          r.status === 'WAITING_INPUT' ||
+          r.status === 'STARTING',
+      ),
+    [rooms],
+  );
+  const hasActiveAnimRoomsRef = useRef<boolean>(hasActiveAnimRooms);
+  hasActiveAnimRoomsRef.current = hasActiveAnimRooms;
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -2773,6 +2812,46 @@ export function SpatialOfficeCanvas({
     });
   }, []);
 
+  const syncTickerPowerState = useCallback(() => {
+    const app = appRef.current;
+    if (!app) return;
+    if (document.hidden || pausedRef.current) {
+      if (app.ticker.started) {
+        app.ticker.stop();
+      }
+      return;
+    }
+    const targetFps = !windowFocusedRef.current
+      ? 4
+      : ecoModeRef.current
+        ? hasActiveAnimRoomsRef.current
+          ? 10
+          : 6
+        : 30;
+    app.ticker.maxFPS = targetFps;
+    if (!app.ticker.started) {
+      app.ticker.start();
+    }
+  }, []);
+
+  const toggleEcoMode = useCallback(() => {
+    setEcoMode((prev) => {
+      const next = !prev;
+      ecoModeRef.current = next;
+      try {
+        window.localStorage.setItem(ECO_MODE_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage failures
+      }
+      syncTickerPowerState();
+      return next;
+    });
+  }, [syncTickerPowerState]);
+
+  useEffect(() => {
+    syncTickerPowerState();
+  }, [paused, ecoMode, hasActiveAnimRooms, rendererReady, syncTickerPowerState]);
+
   const computeDefaultCamera = useCallback(
     (curLayout: BuildingLayout, width: number, height: number) => {
       if (width <= 0 || height <= 0) {
@@ -2835,7 +2914,17 @@ export function SpatialOfficeCanvas({
       const sy = Math.round(wp.y * nextCam.zoom + nextCam.panY);
       hits[roomId] = `${sx},${sy}`;
     }
-    setRoomHitPoints(hits);
+    setRoomHitPoints((prev) => {
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(hits);
+      if (
+        prevKeys.length === nextKeys.length &&
+        nextKeys.every((k) => prev[k] === hits[k])
+      ) {
+        return prev;
+      }
+      return hits;
+    });
   }, []);
 
   const animateCameraTo = useCallback(
@@ -2926,7 +3015,8 @@ export function SpatialOfficeCanvas({
       await nextApp.init({
         backgroundAlpha: 0,
         antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        powerPreference: 'low-power',
+        resolution: Math.min(window.devicePixelRatio || 1, 1.5),
         autoDensity: true,
         resizeTo: host,
       });
@@ -3047,21 +3137,32 @@ export function SpatialOfficeCanvas({
       };
 
       const onVisibility = () => {
-        if (!appRef.current) return;
-        if (document.hidden) {
-          appRef.current.ticker.stop();
-        } else {
-          appRef.current.ticker.start();
-        }
+        syncTickerPowerState();
+      };
+      const onFocus = () => {
+        windowFocusedRef.current = true;
+        syncTickerPowerState();
+      };
+      const onBlur = () => {
+        windowFocusedRef.current = false;
+        syncTickerPowerState();
       };
       document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('focus', onFocus);
+      window.addEventListener('blur', onBlur);
+
+      let lastHubAnimStep = -1;
+      syncTickerPowerState();
 
       nextApp.ticker.add((ticker) => {
-        phase += ticker.deltaMS / 1000;
+        if (document.hidden || pausedRef.current) return;
+        phase += Math.min(ticker.deltaMS, 250) / 1000;
         const curLayout = layoutRef.current;
 
-        // 1. Animate each room's mascot, monitor screen, and waiting alert
         for (const entry of roomEntriesRef.current.values()) {
+          if (entry.status === 'CLOSED' && entry.staticDynamicDone) {
+            continue;
+          }
           drawDynamicAgentAndBeacon(
             entry.dynamicLayer,
             entry.adapter,
@@ -3070,16 +3171,21 @@ export function SpatialOfficeCanvas({
             entry.isOuterBackLeft,
             phase,
           );
+          entry.staticDynamicDone = entry.status === 'CLOSED';
           if (entry.status === 'WAITING_INPUT') {
-            drawRoomLabelPill(entry.labelBg, entry.status, entry.selected, entry.hovered, phase);
             const bright = Math.sin(phase * 6.5) > 0;
-            entry.statusText.style.fill = bright ? '#fecaca' : '#f87171';
+            if (entry.lastBlinkBright !== bright) {
+              entry.lastBlinkBright = bright;
+              drawRoomLabelPill(entry.labelBg, entry.status, entry.selected, entry.hovered, phase);
+              entry.statusText.style.fill = bright ? '#fecaca' : '#f87171';
+            }
           }
         }
 
-        // 2. Animate flashing red in-world floor sign plaques for floors with waiting rooms
+        const floorBlinkStep = Math.floor(phase * 4);
         for (const flEntry of floorEntriesRef.current.values()) {
-          if (flEntry.waitingCount > 0) {
+          if (flEntry.waitingCount > 0 && flEntry.lastBlinkStep !== floorBlinkStep) {
+            flEntry.lastBlinkStep = floorBlinkStep;
             drawFloorSignPlaque(
               flEntry.signBg,
               flEntry.waitingCount,
@@ -3090,20 +3196,24 @@ export function SpatialOfficeCanvas({
           }
         }
 
-        // 3. Animate side elevator car & floor indicator dots in stacked building mode
         if (connectorsDynamicRef.current) {
-          drawElevatorDynamic(
-            connectorsDynamicRef.current,
-            curLayout.buildingBounds,
-            curLayout.plans,
-            curLayout.floorStackStep,
-            phase,
-          );
+          if (curLayout.plans.length > 1) {
+            drawElevatorDynamic(
+              connectorsDynamicRef.current,
+              curLayout.buildingBounds,
+              curLayout.plans,
+              curLayout.floorStackStep,
+              phase,
+            );
+          } else {
+            connectorsDynamicRef.current.clear();
+          }
         }
 
-        // 4. Animate Central Overview Jumbotron telemetry equalizer & alert border
         const hub = hubDisplayRef.current;
-        if (hub) {
+        const hubStep = Math.floor(phase * 5);
+        if (hub && hubStep !== lastHubAnimStep) {
+          lastHubAnimStep = hubStep;
           const { scrX, scrY } = hubPosRef.current;
           const g = hub.anim;
           g.clear();
@@ -3148,6 +3258,8 @@ export function SpatialOfficeCanvas({
 
       (nextApp as unknown as { __cleanupVis?: () => void }).__cleanupVis = () => {
         document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('focus', onFocus);
+        window.removeEventListener('blur', onBlur);
       };
     };
 
@@ -3408,7 +3520,7 @@ export function SpatialOfficeCanvas({
         nextWorldPositions.set(room.roomId, { x: worldX, y: worldY });
 
         const isOuterBackLeft = room.position.x === bounds.minGx;
-        const elapsed = formatElapsed(room.task.startedAt ?? room.process.startedAt, nowMs);
+        const elapsed = formatElapsed(room.task.startedAt ?? room.process.startedAt, nowMsRef.current);
         const taskLabel = room.task.name ? `${room.task.name} · ${elapsed}` : `Elapsed ${elapsed}`;
 
         let entry = roomEntries.get(room.roomId);
@@ -3625,6 +3737,8 @@ export function SpatialOfficeCanvas({
           entry.visualKey = currentVisualKey;
           entry.isoX = localPos.x;
           entry.isoY = localPos.y;
+          entry.staticDynamicDone = false;
+          entry.lastBlinkBright = undefined;
           entry.container.position.set(localPos.x, localPos.y);
           entry.container.zIndex = Math.round((room.position.x + room.position.y) * 100);
           entry.labelContainer.position.set(localPos.x, localPos.y + HH - 28);
@@ -3737,7 +3851,7 @@ export function SpatialOfficeCanvas({
       hub.titleText.text = floorTitle;
       hub.titleText.position.set(scrX - 75, scrY - 29);
 
-      const d = new Date(nowMs);
+      const d = new Date(nowMsRef.current);
       const pad2 = (n: number) => String(n).padStart(2, '0');
       hub.clockText.text = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
       hub.clockText.position.set(scrX + 118, scrY - 29);
@@ -3783,7 +3897,6 @@ export function SpatialOfficeCanvas({
   }, [
     layout,
     selectedRoomId,
-    nowMs,
     rendererReady,
     activeFloorKey,
     visualStyle,
@@ -3791,6 +3904,31 @@ export function SpatialOfficeCanvas({
     computeDefaultCamera,
     syncWorldTransform,
   ]);
+
+  // Lightweight text-only clock & elapsed duration updater (ZERO geometry/building redraws!)
+  useEffect(() => {
+    if (!rendererReady || paused) return;
+    const hub = hubDisplayRef.current;
+    if (hub) {
+      const d = new Date(nowMs);
+      const pad2 = (n: number) => String(n).padStart(2, '0');
+      const nextClock = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+      if (hub.clockText.text !== nextClock) {
+        hub.clockText.text = nextClock;
+      }
+    }
+    for (const entry of roomEntriesRef.current.values()) {
+      const room = roomByIdRef.current.get(entry.roomId);
+      if (!room) continue;
+      const elapsed = formatElapsed(room.task.startedAt ?? room.process.startedAt, nowMs);
+      const nextSub = room.task.name
+        ? `${room.task.name} · ${elapsed}`
+        : `Elapsed ${elapsed}`;
+      if (entry.subText.text !== nextSub) {
+        entry.subText.text = nextSub;
+      }
+    }
+  }, [nowMs, rendererReady, paused]);
 
   // Re-center smoothly when switching between Building View and Floor Focus View, or when floor count changes
   const prevFloorKeyRef = useRef<string>(activeFloorKey);
@@ -4123,6 +4261,20 @@ export function SpatialOfficeCanvas({
         </button>
         <button
           type="button"
+          onClick={toggleEcoMode}
+          data-testid="btn-toggle-eco-mode"
+          data-eco-mode={ecoMode ? 'true' : 'false'}
+          className={ecoMode ? 'btn-style-active' : undefined}
+          title={
+            ecoMode
+              ? 'Eco Power Mode ON (adaptive 6-10 FPS to keep CPU/GPU cool — click for 30 FPS Smooth)'
+              : 'Smooth Mode (30 FPS — click to enable Eco Power Mode)'
+          }
+        >
+          {ecoMode ? 'Eco' : '30Hz'}
+        </button>
+        <button
+          type="button"
           onClick={resetView}
           data-testid="btn-reset-view"
           title="Reset camera view"
@@ -4157,4 +4309,4 @@ export function SpatialOfficeCanvas({
       )}
     </section>
   );
-}
+});

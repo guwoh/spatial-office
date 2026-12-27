@@ -520,12 +520,15 @@ export function App() {
   }, [selectedRoomId]);
 
   // Remember which rooms are actively running so we can 1-click resume after restart
+  const lastSavedRunningKeyRef = useRef<string>(savedRunningIds.join(','));
   useEffect(() => {
     if (rooms.length === 0) return;
     const currentlyRunning = rooms
       .filter((r) => r.process.status === 'RUNNING')
       .map((r) => r.roomId);
-    if (currentlyRunning.length > 0) {
+    const nextKey = currentlyRunning.join(',');
+    if (currentlyRunning.length > 0 && nextKey !== lastSavedRunningKeyRef.current) {
+      lastSavedRunningKeyRef.current = nextKey;
       setSavedRunningIds(currentlyRunning);
       try {
         window.localStorage.setItem(
@@ -824,6 +827,7 @@ export function App() {
                 connectionStatus={status}
                 floors={floors}
                 activeFloorKey={activeFloorKey}
+                paused={drawerFullscreen}
                 onSelectFloor={handleSelectFloor}
                 onAddFloor={() => setAddFloorModalOpen(true)}
                 onAddRoomToFloor={(cwd, floorKey) => openCreateModal(cwd, floorKey)}

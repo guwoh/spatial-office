@@ -1,5 +1,6 @@
 import chokidar, { type FSWatcher } from 'chokidar';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const IGNORED_DIR_SEGMENTS = new Set([
@@ -11,7 +12,24 @@ export const IGNORED_DIR_SEGMENTS = new Set([
   'artifacts',
   '.cache',
   'coverage',
+  '.venv',
+  'venv',
+  '__pycache__',
+  '.pytest_cache',
+  'target',
+  '.next',
+  '.nuxt',
+  'out',
 ]);
+
+function isBroadSystemRoot(dir: string): boolean {
+  const home = os.homedir();
+  if (!home) return false;
+  const resolvedHome = fs.existsSync(home) ? fs.realpathSync(home) : path.resolve(home);
+  const docs = path.join(resolvedHome, 'Documents');
+  const norm = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  return norm(dir) === norm(resolvedHome) || norm(dir) === norm(docs);
+}
 
 export interface WorkspaceWatcherOptions {
   debounceMs?: number;
@@ -59,6 +77,9 @@ export class WorkspaceWatcher {
 
   start(): Promise<void> {
     if (this.watcher || this.closed) return Promise.resolve();
+    if (isBroadSystemRoot(this.rootDir)) {
+      return Promise.resolve();
+    }
 
     return new Promise((resolve) => {
       let resolved = false;
@@ -72,7 +93,7 @@ export class WorkspaceWatcher {
       const watcher = chokidar.watch(this.rootDir, {
         ignoreInitial: true,
         followSymlinks: false,
-        depth: 6,
+        depth: 3,
         ignored: (candidate: string) =>
           shouldIgnoreWorkspacePath(this.rootDir, candidate),
       });
