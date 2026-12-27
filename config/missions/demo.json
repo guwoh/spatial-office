@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "missionProfile": "demo-dag",
+  "name": "Demo Deterministic Fixture DAG (job1 -> job2, independent job3)",
+  "maxConcurrency": 3,
+  "tasks": [
+    {
+      "id": "job1",
+      "name": "Prepare Fixture Artifact",
+      "profileId": "dag-job1",
+      "workspace": "runtime/workspaces/dag-job1",
+      "dependsOn": [],
+      "priority": 10,
+      "maxRetries": 1,
+      "retryBackoffMs": 150,
+      "timeoutMs": 15000,
+      "acceptanceGate": {
+        "executable": "node",
+        "args": [
+          "-e",
+          "const fs=require('node:fs'); fs.writeFileSync('job1-gate.ok', new Date().toISOString()+'\\n'); console.log('job1 gate ok');"
+        ],
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "id": "job2",
+      "name": "Verify Downstream Artifact",
+      "profileId": "dag-job2",
+      "workspace": "runtime/workspaces/dag-job2",
+      "dependsOn": [
+        "job1"
+      ],
+      "priority": 5,
+      "maxRetries": 1,
+      "retryBackoffMs": 150,
+      "timeoutMs": 15000,
+      "acceptanceGate": {
+        "executable": "node",
+        "args": [
+          "-e",
+          "const fs=require('node:fs'); fs.writeFileSync('job2-gate.ok', new Date().toISOString()+'\\n'); console.log('job2 gate ok');"
+        ],
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "id": "job3",
+      "name": "Independent Audit Branch",
+      "profileId": "dag-job3",
+      "workspace": "runtime/workspaces/dag-job3",
+      "dependsOn": [],
+      "priority": 8,
+      "maxRetries": 1,
+      "retryBackoffMs": 150,
+      "timeoutMs": 15000,
+      "acceptanceGate": {
+        "executable": "node",
+        "args": [
+          "-e",
+          "const fs=require('node:fs'); fs.writeFileSync('job3-gate.ok', new Date().toISOString()+'\\n'); console.log('job3 gate ok');"
+        ],
+        "timeoutMs": 5000
+      }
+    }
+  ]
+}

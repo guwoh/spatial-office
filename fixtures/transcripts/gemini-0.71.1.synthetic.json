@@ -1,0 +1,20 @@
+{
+  "fixtureKind": "synthetic-sanitized",
+  "adapter": "gemini",
+  "targetCliVersion": "0.71.1",
+  "notes": "Sanitized synthetic transcript fixture for deterministic parser testing (not a live LLM call).",
+  "streamJsonChunks": [
+    "{\"type\":\"init\",\"session_id\":\"sess-001\"}\r\n{\"type\":\"message\",\"role\":\"us",
+    "er\",\"content\":\"Summarize README\"}\r\n{\"type\":\"tool_use\",\"tool_name\":\"read_file\"}\r\n",
+    "{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"Error: example word in text should not fail\"}\r\n",
+    "{\"type\":\"result\",\"status\":\"success\"}\r\n"
+  ],
+  "interactiveChunks": [
+    "\u001b[36mGemini CLI v0.71.1\u001b[0m\r\nType your message\r\n",
+    "Spinner...\rReading files\r\n",
+    "The sample log says Error: connection refused and asks yes/no in prose.\r\n",
+    "Allow execution of shell command? ",
+    "[y/N]\r\n"
+  ],
+  "authChunk": "Select Auth Method\r\n1. Login with Google\r\n"
+}

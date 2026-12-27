@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "host": "127.0.0.1",
+  "port": 47831,
+  "runtimeDir": "runtime",
+  "dbPath": "runtime/engine.sqlite",
+  "maxConcurrentSessions": 3,
+  "terminalBufferMaxBytes": 262144,
+  "stallPolicy": {
+    "suspectAfterMs": 60000,
+    "staleAfterMs": 180000
+  },
+  "resourcePolicy": {
+    "maxWorkers": 3,
+    "minMemoryGiB": 2,
+    "minDiskGiB": 20,
+    "maxLoadPerCpu": 2.0,
+    "thermalPauseC": 85,
+    "thermalResumeC": 75,
+    "thermalReduceC": 80,
+    "requireAc": false
+  }
+}

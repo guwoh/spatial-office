@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "note": "Example allowlisted agent profiles. Never include permission-bypass flags (--yolo, --dangerously-skip-permissions, --dangerously-bypass-approvals-and-sandbox) or raw API secrets.",
+  "profiles": [
+    {
+      "profileId": "demo-shell",
+      "adapter": "shell",
+      "cwd": "runtime/workspaces/room-shell",
+      "executable": "/bin/bash",
+      "args": ["--noprofile", "--norc", "-i"]
+    },
+    {
+      "profileId": "demo-work",
+      "adapter": "mock",
+      "cwd": "runtime/workspaces/room-worker",
+      "executable": "node",
+      "args": ["fixtures/agents/mock-agent.mjs", "--mode", "work", "--step-ms", "1500", "--steps", "40", "--task", "fixture-build", "--stay-alive"]
+    },
+    {
+      "profileId": "demo-prompt",
+      "adapter": "mock",
+      "cwd": "runtime/workspaces/room-prompt",
+      "executable": "node",
+      "args": ["fixtures/agents/mock-agent.mjs", "--mode", "prompt", "--step-ms", "200", "--task", "apply-patch", "--prompt-id", "prompt-demo-1"]
+    },
+    {
+      "profileId": "real-gemini-safe",
+      "adapter": "gemini",
+      "cwd": "runtime/workspaces/room-gemini",
+      "executable": "gemini",
+      "args": []
+    },
+    {
+      "profileId": "real-claude-safe",
+      "adapter": "claude",
+      "cwd": "runtime/workspaces/room-claude",
+      "executable": "claude",
+      "args": []
+    },
+    {
+      "profileId": "real-codex-safe",
+      "adapter": "codex",
+      "cwd": "runtime/workspaces/room-codex",
+      "executable": "codex",
+      "args": []
+    }
+  ]
+}

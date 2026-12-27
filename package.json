@@ -1,0 +1,42 @@
+{
+  "name": "spatial-office",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -b tsconfig.build.json && npm --workspace @spatial-office/dashboard run build",
+    "build:backend": "tsc -b tsconfig.build.json",
+    "build:dashboard": "npm --workspace @spatial-office/dashboard run build",
+    "typecheck": "tsc -b tsconfig.build.json && tsc --noEmit -p tsconfig.p0.json && npm --workspace @spatial-office/dashboard run typecheck",
+    "start": "node scripts/launch/start-demo.mjs --no-demo",
+    "start:demo": "node scripts/launch/start-demo.mjs",
+    "stop": "node scripts/stop/stop.mjs",
+    "stop:local": "node scripts/stop/stop.mjs",
+    "status": "node scripts/launch/status.mjs",
+    "status:local": "node scripts/launch/status.mjs",
+    "doctor": "node scripts/doctor/doctor.mjs",
+    "test:vitest": "vitest run packages apps tests/integration",
+    "test:e2e": "playwright test tests/e2e/spatial-office.spec.ts",
+    "qa:e2e": "node scripts/qa/full-e2e-qa.mjs",
+    "test": "npm run test:vitest && npm run qa:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "node-pty": "1.1.0",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  },
+  "allowScripts": {
+    "node-pty@1.1.0": true,
+    "esbuild@0.28.2": true
+  }
+}

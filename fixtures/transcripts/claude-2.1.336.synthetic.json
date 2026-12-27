@@ -1,0 +1,21 @@
+{
+  "fixtureKind": "synthetic-sanitized",
+  "adapter": "claude",
+  "targetCliVersion": "2.1.336",
+  "notes": "Sanitized synthetic transcript fixture for deterministic parser testing (not a live LLM call).",
+  "streamJsonChunks": [
+    "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"claude-001\"}\r\n",
+    "{\"type\":\"assistant\",\"message\":{\"id\":\"m1\"}}\r\n",
+    "{\"type\":\"result\",\"subtype\":\"succ",
+    "ess\",\"is_error\":false}\r\n"
+  ],
+  "interactiveChunks": [
+    "\u001b[1mWelcome to Claude Code v2.1.336\u001b[0m\r\n",
+    "Thinking...\rChecking diff\r\n",
+    "Documentation note: Error: ENOENT is expected when file is absent.\r\n",
+    "Do you want to proceed? [y/",
+    "N]\r\n"
+  ],
+  "trustChunk": "Do you trust the files in this folder?\r\n",
+  "authChunk": "Select login method\r\n1. Claude account with subscription\r\n"
+}

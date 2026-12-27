@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "references": [
+    { "path": "../../packages/protocol" },
+    { "path": "../../packages/agent-sdk" },
+    { "path": "../../packages/adapter-mock" },
+    { "path": "../../packages/adapter-shell" },
+    { "path": "../../packages/adapter-gemini" },
+    { "path": "../../packages/adapter-claude" },
+    { "path": "../../packages/adapter-codex" }
+  ],
+  "include": ["src/**/*.ts"]
+}

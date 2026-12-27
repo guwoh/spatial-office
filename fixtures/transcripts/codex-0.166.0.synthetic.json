@@ -1,0 +1,20 @@
+{
+  "fixtureKind": "synthetic-sanitized",
+  "adapter": "codex",
+  "targetCliVersion": "0.166.0",
+  "notes": "Sanitized synthetic transcript fixture for deterministic parser testing (not a live LLM call).",
+  "streamJsonChunks": [
+    "{\"type\":\"thread.started\",\"thread_id\":\"th-001\"}\r\n",
+    "{\"type\":\"turn.started\"}\r\n",
+    "{\"type\":\"item.started\",\"item\":{\"type\":\"agent_message\"}}\r\n",
+    "{\"type\":\"turn.com",
+    "pleted\"}\r\n"
+  ],
+  "interactiveChunks": [
+    "\u001b[32mOpenAI Codex (codex-cli 0.166.0)\u001b[0m\r\n",
+    "Working...\rScanning repo\r\n",
+    "Output line mentions Error: mock failure and (y/n) inside code block.\r\n",
+    "Approve command `ls -la`? (y/n)\r\n"
+  ],
+  "authChunk": "Sign in with ChatGPT to continue\r\n"
+}

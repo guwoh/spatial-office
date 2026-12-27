@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "rooms": [
+    {
+      "roomId": "room-001",
+      "agentId": "shell-01",
+      "name": "Interactive Shell",
+      "adapter": "shell",
+      "position": { "x": 0, "y": 0 }
+    },
+    {
+      "roomId": "room-002",
+      "agentId": "worker-01",
+      "name": "Build Worker",
+      "adapter": "mock",
+      "position": { "x": 1, "y": 0 }
+    },
+    {
+      "roomId": "room-003",
+      "agentId": "reviewer-01",
+      "name": "Approval Gate",
+      "adapter": "mock",
+      "position": { "x": 0, "y": 1 }
+    }
+  ]
+}

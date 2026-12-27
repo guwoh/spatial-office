@@ -1,0 +1,32 @@
+{
+  "name": "@spatial-office/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run tests"
+  },
+  "dependencies": {
+    "@spatial-office/adapter-claude": "0.1.0",
+    "@spatial-office/adapter-codex": "0.1.0",
+    "@spatial-office/adapter-gemini": "0.1.0",
+    "@spatial-office/adapter-mock": "0.1.0",
+    "@spatial-office/adapter-shell": "0.1.0",
+    "@spatial-office/agent-sdk": "0.1.0",
+    "@spatial-office/protocol": "0.1.0",
+    "chokidar": "4.0.3",
+    "node-pty": "1.1.0",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
+  }
+}
