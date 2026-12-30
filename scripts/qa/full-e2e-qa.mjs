@@ -351,11 +351,35 @@ try {
   assert(!(await tabLand.locator('[data-testid="room-drawer"]').isVisible()), 'Pinch accidentally opened room drawer!');
   console.log(`[E2E] 6. Tablet Landscape 1024x768 sync + zero overlap + 2-finger pinch (${zoomBefore} -> ${zoomAfter}): PASS`);
 
-  // Open EDABK Terminal in Fullscreen on Tablet Landscape and test Termux keybar
+  // Open EDABK Terminal in Fullscreen on Tablet Landscape -> verify TRUE fullscreen (top-bar hidden, controls collapsed, >=70% terminal height!)
   await tabLand.locator('.room-card', { hasText: 'EDABK Terminal' }).click();
   await tabLand.waitForSelector('[data-testid="btn-drawer-fullscreen"]');
   await tabLand.click('[data-testid="btn-drawer-fullscreen"]');
-  await tabLand.waitForTimeout(500);
+  await tabLand.waitForTimeout(450);
+  assert(
+    !(await tabLand.locator('.top-bar').isVisible()),
+    'Global .top-bar must hide in Fullscreen Terminal mode!',
+  );
+  assert(
+    !(await tabLand.locator('[data-testid="drawer-controls-panel"]').isVisible()),
+    'Room controls panel must auto-collapse in Fullscreen Terminal mode!',
+  );
+  const fsTermBox = await tabLand.locator('[data-testid="xterm-container"]').boundingBox();
+  assert(
+    fsTermBox && fsTermBox.height >= 768 * 0.70,
+    `Fullscreen terminal height too small on Tablet Landscape: ${fsTermBox?.height}px / 768px`,
+  );
+  // Verify ⚙ toggle expands and re-collapses controls cleanly
+  await tabLand.click('[data-testid="btn-toggle-drawer-controls"]');
+  assert(
+    await tabLand.locator('[data-testid="drawer-controls-panel"]').isVisible(),
+    'Clicking ⚙ toggle did not expand room controls!',
+  );
+  await tabLand.click('[data-testid="btn-toggle-drawer-controls"]');
+  assert(
+    !(await tabLand.locator('[data-testid="drawer-controls-panel"]').isVisible()),
+    'Clicking ⚙ toggle again did not collapse room controls!',
+  );
   await tabLand.fill('[data-testid="quick-input-field"]', 'echo "TERM=$TERM COLORTERM=$COLORTERM"');
   await tabLand.click('[data-testid="quick-input-send"]');
   await tabLand.waitForTimeout(600);
@@ -363,8 +387,89 @@ try {
     await tabLand.screenshot({ path: path.join(SHOT_DIR, 'qa-final-tablet-fullscreen-term.png') });
   }
   await tabLand.locator('[data-testid="touch-cli-keybar"] button', { hasText: 'Esc' }).click();
+  await tabLand.locator('[data-testid="touch-cli-keybar"] button', { hasText: 'PgUp' }).click();
+  await tabLand.locator('[data-testid="touch-cli-keybar"] button', { hasText: 'PgDn' }).click();
+  await tabLand.locator('[data-testid="touch-cli-keybar"] button', { hasText: 'Ctrl+C' }).click();
   await tabLand.locator('[data-testid="touch-cli-keybar"] button', { hasText: 'Clear' }).click();
-  console.log('[E2E] 7. Tablet Fullscreen Termux terminal + touch CLI keybar: PASS');
+  await tabLand.waitForTimeout(200);
+
+  // Verify 1-finger touch swipe scrolls UP in normal scrollback AND sends real SGR mouse wheel in TUI mode!
+  await tabLand.fill('[data-testid="quick-input-field"]', 'seq 1 120');
+  await tabLand.click('[data-testid="quick-input-send"]');
+  await tabLand.waitForFunction(
+    () => {
+      const el = document.querySelector('[data-testid="xterm-container"]');
+      return Number(el?.getAttribute('data-viewport-y') || '0') > 10;
+    },
+    null,
+    { timeout: 5000 },
+  );
+  const normalScroll = await tabLand.evaluate(() => {
+    const container = document.querySelector('[data-testid="xterm-container"]');
+    if (!container) return { ok: false, before: 0, after: 0 };
+    const before = Number(container.getAttribute('data-viewport-y') || '0');
+    const rect = container.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const y0 = rect.top + 80;
+    const makeTouch = (y) =>
+      new Touch({ identifier: 1, target: container, clientX: cx, clientY: y, pageX: cx, pageY: y });
+    container.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [makeTouch(y0)], targetTouches: [makeTouch(y0)], changedTouches: [makeTouch(y0)] }));
+    for (let step = 1; step <= 8; step += 1) {
+      const t = makeTouch(y0 + step * 28);
+      container.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] }));
+    }
+    const tEnd = makeTouch(y0 + 8 * 28);
+    container.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [tEnd] }));
+    const after = Number(container.getAttribute('data-viewport-y') || '0');
+    return { ok: before > 0 && after < before, before, after };
+  });
+  assert(
+    normalScroll.ok,
+    `Touch swipe did not scroll normal terminal UP! before=${normalScroll.before}, after=${normalScroll.after}`,
+  );
+
+  // Also test Alternate Screen + SGR Mouse Tracking TUI mode (claude / gemini / codex / tmux)
+  const sentSgrWheelUp = [];
+  const origSendInput = server.engine.sendInput.bind(server.engine);
+  server.engine.sendInput = (params) => {
+    if (typeof params.data === 'string' && params.data.includes('\x1b[<64;')) {
+      sentSgrWheelUp.push(params.data);
+    }
+    return origSendInput(params);
+  };
+  await tabLand.fill(
+    '[data-testid="quick-input-field"]',
+    "printf '\\033[?1049h\\033[?1000h\\033[?1006h'",
+  );
+  await tabLand.click('[data-testid="quick-input-send"]');
+  await tabLand.waitForFunction(
+    () => document.querySelector('[data-testid="xterm-container"]')?.getAttribute('data-buffer-type') === 'alternate',
+    null,
+    { timeout: 4000 },
+  );
+  await tabLand.evaluate(() => {
+    const container = document.querySelector('[data-testid="xterm-container"]');
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const y0 = rect.top + 80;
+    const makeTouch = (y) =>
+      new Touch({ identifier: 2, target: container, clientX: cx, clientY: y, pageX: cx, pageY: y });
+    container.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [makeTouch(y0)], targetTouches: [makeTouch(y0)], changedTouches: [makeTouch(y0)] }));
+    for (let step = 1; step <= 6; step += 1) {
+      const t = makeTouch(y0 + step * 30);
+      container.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] }));
+    }
+    const tEnd = makeTouch(y0 + 6 * 30);
+    container.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [tEnd] }));
+  });
+  await tabLand.waitForTimeout(300);
+  server.engine.sendInput = origSendInput;
+  assert(
+    sentSgrWheelUp.length >= 3,
+    `Touch swipe in TUI mouse-tracking mode sent only ${sentSgrWheelUp.length} SGR wheel-up sequences (\\x1b[<64;...) to PTY!`,
+  );
+  console.log(`[E2E] 7. Tablet Fullscreen terminal + touch swipe scroll (normal y:${normalScroll.before}->${normalScroll.after}, TUI ${sentSgrWheelUp.length} SGR wheel-ups to PTY) + PgUp/PgDn keybar: PASS`);
 
   // =========================================================================
   // 3. TABLET PORTRAIT (768x1024): Verify NO Blank Screen on Rooms tab & NO Toolbar Overlap

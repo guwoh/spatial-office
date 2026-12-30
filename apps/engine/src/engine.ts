@@ -1743,19 +1743,24 @@ export class EngineCore {
       } else if (ev.type === 'task_completed') {
         rt.taskCompletedInRun = true;
       }
+      // Throttle pure activity heartbeats BEFORE applyAdapterEvent so room.version
+      // never increments silently out of sync with WebSocket clients.
+      if (ev.type === 'activity' && rt.machine.isPureActivityHeartbeat()) {
+        const nowMs = this.clock.nowMs();
+        if (nowMs - rt.lastActivityEmitMs < 1500) {
+          rt.machine.touchActivityTimestamp();
+          continue;
+        }
+        rt.lastActivityEmitMs = nowMs;
+        const tr = rt.machine.applyAdapterEvent(runId, ev);
+        if (tr) {
+          this.persistAndEmit(rt, tr, false);
+        }
+        continue;
+      }
       const tr = rt.machine.applyAdapterEvent(runId, ev);
       if (tr) {
-        const isPureActivityHeartbeat = ev.type === 'activity' && tr.fromStatus === tr.toStatus;
-        if (isPureActivityHeartbeat) {
-          const nowMs = this.clock.nowMs();
-          if (nowMs - rt.lastActivityEmitMs < 1500) {
-            continue;
-          }
-          rt.lastActivityEmitMs = nowMs;
-          this.persistAndEmit(rt, tr, false);
-        } else {
-          this.persistAndEmit(rt, tr, true);
-        }
+        this.persistAndEmit(rt, tr, true);
       }
     }
   }

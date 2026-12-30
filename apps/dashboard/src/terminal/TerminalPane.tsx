@@ -98,6 +98,16 @@ export function TerminalPane({
     termRef.current = term;
     fitRef.current = fitAddon;
 
+    const syncScrollAttrs = () => {
+      const buf = term.buffer.active;
+      el.dataset.viewportY = String(buf.viewportY);
+      el.dataset.baseY = String(buf.baseY);
+      el.dataset.bufferType = buf.type;
+    };
+    syncScrollAttrs();
+    const scrollDisposable = term.onScroll(syncScrollAttrs);
+    const writeParsedDisposable = term.onWriteParsed(syncScrollAttrs);
+
     const inputDisposable = term.onData((data) => {
       const currentRun = activeRunRef.current;
       if (!currentRun || !isRunningRef.current) return;
@@ -152,7 +162,146 @@ export function TerminalPane({
     const vv = window.visualViewport;
     vv?.addEventListener('resize', scheduleFit);
 
+    // Native tablet touch-swipe scrolling for BOTH normal scrollback AND TUI chat apps
+    // (claude, gemini, codex, tmux) that rely on xterm.js WheelEvent -> SGR mouse wheel.
+    let touchActive = false;
+    let touchScrolling = false;
+    let startX = 0;
+    let startY = 0;
+    let lastY = 0;
+    let lastClientX = 0;
+    let lastClientY = 0;
+    let lastTime = 0;
+    let velocityY = 0;
+    let accumPx = 0;
+    let momentumRaf: number | null = null;
+
+    const cancelMomentum = () => {
+      if (momentumRaf !== null) {
+        window.cancelAnimationFrame(momentumRaf);
+        momentumRaf = null;
+      }
+    };
+
+    const applyTouchScroll = (deltaPx: number, clientX: number, clientY: number) => {
+      if (!termRef.current) return;
+      accumPx += deltaPx;
+      const t = termRef.current;
+      const useWheel =
+        t.modes.mouseTrackingMode !== 'none' || t.buffer.active.type === 'alternate';
+
+      if (useWheel) {
+        const WHEEL_STEP_PX = 24;
+        const target = el.querySelector('.xterm-screen') ?? t.element ?? el;
+        while (Math.abs(accumPx) >= WHEEL_STEP_PX) {
+          const dir = accumPx > 0 ? -1 : 1;
+          accumPx += dir * WHEEL_STEP_PX;
+          target.dispatchEvent(
+            new WheelEvent('wheel', {
+              deltaY: dir * 100,
+              deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+              clientX,
+              clientY,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+      } else {
+        const LINE_STEP_PX = 18;
+        const lines = Math.trunc(accumPx / LINE_STEP_PX);
+        if (lines !== 0) {
+          accumPx -= lines * LINE_STEP_PX;
+          t.scrollLines(-lines);
+        }
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      cancelMomentum();
+      if (e.touches.length !== 1) {
+        touchActive = false;
+        touchScrolling = false;
+        return;
+      }
+      const touch = e.touches[0]!;
+      touchActive = true;
+      touchScrolling = false;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      lastY = touch.clientY;
+      lastClientX = touch.clientX;
+      lastClientY = touch.clientY;
+      lastTime = performance.now();
+      velocityY = 0;
+      accumPx = 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!touchActive || e.touches.length !== 1) return;
+      const touch = e.touches[0]!;
+      const totalDx = touch.clientX - startX;
+      const totalDy = touch.clientY - startY;
+
+      if (!touchScrolling) {
+        if (Math.abs(totalDy) < 8 && Math.abs(totalDx) < 8) {
+          return;
+        }
+        if (Math.abs(totalDy) >= Math.abs(totalDx)) {
+          touchScrolling = true;
+        } else {
+          touchActive = false;
+          return;
+        }
+      }
+
+      e.preventDefault();
+      const now = performance.now();
+      const dy = touch.clientY - lastY;
+      const dt = Math.max(1, now - lastTime);
+      velocityY = 0.6 * (dy / dt) + 0.4 * velocityY;
+      lastY = touch.clientY;
+      lastClientX = touch.clientX;
+      lastClientY = touch.clientY;
+      lastTime = now;
+      applyTouchScroll(dy, touch.clientX, touch.clientY);
+    };
+
+    const onTouchEnd = () => {
+      if (!touchActive) return;
+      const wasScrolling = touchScrolling;
+      touchActive = false;
+      touchScrolling = false;
+      if (!wasScrolling) return;
+
+      let v = Math.max(-3.5, Math.min(3.5, velocityY));
+      if (Math.abs(v) < 0.25) return;
+      let prevTs = performance.now();
+      const glide = (ts: number) => {
+        const dt = Math.min(32, Math.max(1, ts - prevTs));
+        prevTs = ts;
+        applyTouchScroll(v * dt, lastClientX, lastClientY);
+        v *= Math.pow(0.9, dt / 16);
+        if (Math.abs(v) >= 0.08) {
+          momentumRaf = window.requestAnimationFrame(glide);
+        } else {
+          momentumRaf = null;
+        }
+      };
+      momentumRaf = window.requestAnimationFrame(glide);
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+    el.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
+
     return () => {
+      cancelMomentum();
+      el.removeEventListener('touchstart', onTouchStart, true);
+      el.removeEventListener('touchmove', onTouchMove, true);
+      el.removeEventListener('touchend', onTouchEnd, true);
+      el.removeEventListener('touchcancel', onTouchEnd, true);
       if (resizeTimer !== null) {
         window.clearTimeout(resizeTimer);
       }
@@ -161,6 +310,8 @@ export function TerminalPane({
       window.removeEventListener('orientationchange', scheduleFit);
       vv?.removeEventListener('resize', scheduleFit);
       inputDisposable.dispose();
+      scrollDisposable.dispose();
+      writeParsedDisposable.dispose();
       term.dispose();
       termRef.current = null;
       fitRef.current = null;

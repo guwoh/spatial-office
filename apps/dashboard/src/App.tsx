@@ -665,7 +665,9 @@ export function App() {
   };
 
   return (
-    <div className={`app-shell ${selectedRoom ? 'has-drawer' : 'overview-mode'}`}>
+    <div
+      className={`app-shell ${selectedRoom ? 'has-drawer' : 'overview-mode'} ${drawerFullscreen && selectedRoom ? 'app-fullscreen-terminal' : ''}`}
+    >
       <header className="top-bar">
         <div className="top-bar-left">
           <button

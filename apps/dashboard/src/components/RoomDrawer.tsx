@@ -83,6 +83,18 @@ export function RoomDrawer({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [controlsOpen, setControlsOpen] = useState<boolean>(() => {
+    if (isFullscreen) return false;
+    return typeof window !== 'undefined' ? window.innerWidth > 1024 : true;
+  });
+
+  useEffect(() => {
+    if (isFullscreen) {
+      setControlsOpen(false);
+    } else if (typeof window !== 'undefined' && window.innerWidth > 1024) {
+      setControlsOpen(true);
+    }
+  }, [isFullscreen]);
 
   const launchArgsKey = JSON.stringify(room.launchArgs ?? []);
   useEffect(() => {
@@ -128,9 +140,11 @@ export function RoomDrawer({
     setSwitchingMode(true);
     setMutationError(null);
     try {
-      // Engine requires room to be stopped before PATCHing launch args
+      // Engine requires room to be stopped before PATCHing launch args.
+      // Omit expectedVersion so benign output heartbeats never trigger stale-version errors;
+      // runId already uniquely guards against stopping a different run.
       if (isRunning && room.runId) {
-        const stopRes = await stopRoomHttp(room.roomId, room.runId, room.version);
+        const stopRes = await stopRoomHttp(room.roomId, room.runId);
         if (!stopRes.ok) {
           setMutationError(stopRes.message || 'Failed to stop room before switching mode');
           return;
@@ -149,6 +163,9 @@ export function RoomDrawer({
         return;
       }
       onStart(res.room);
+      if (isFullscreen || (typeof window !== 'undefined' && window.innerWidth <= 1024)) {
+        setControlsOpen(false);
+      }
     } catch (err) {
       setMutationError(err instanceof Error ? err.message : 'Failed to switch mode');
     } finally {
@@ -246,15 +263,40 @@ export function RoomDrawer({
               <span aria-hidden="true">{meta.glyph}</span> {room.status}
             </span>
           </div>
-          <div className="detail-meta">
-            <span>{room.roomId}</span>
-            <span>Adapter: {room.adapter}</span>
-            <span>Process: {room.process.status}</span>
-            <span>{room.process.pid ? `PID ${room.process.pid}` : 'No PID'}</span>
-            <span>Elapsed: {elapsed}</span>
-          </div>
+          {controlsOpen && (
+            <div className="detail-meta">
+              <span>{room.roomId}</span>
+              <span>Adapter: {room.adapter}</span>
+              <span>Process: {room.process.status}</span>
+              <span>{room.process.pid ? `PID ${room.process.pid}` : 'No PID'}</span>
+              <span>Elapsed: {elapsed}</span>
+            </div>
+          )}
         </div>
         <div className="drawer-header-actions">
+          {!controlsOpen && !isRunning && (
+            <button
+              type="button"
+              className="drawer-quick-start-btn"
+              disabled={isDisconnected || switchingMode}
+              onClick={() => onStart(room)}
+              title="Start terminal session"
+              data-testid="btn-room-quick-start"
+            >
+              ▶ Start
+            </button>
+          )}
+          <button
+            type="button"
+            className={`drawer-controls-toggle ${controlsOpen ? 'active' : ''}`}
+            onClick={() => setControlsOpen((prev) => !prev)}
+            aria-expanded={controlsOpen}
+            aria-label={controlsOpen ? 'Hide room tools' : 'Show room tools'}
+            title={controlsOpen ? 'Collapse tools for maximum terminal space' : 'Expand room controls & CLI mode'}
+            data-testid="btn-toggle-drawer-controls"
+          >
+            ⚙{controlsOpen ? ' Hide' : ''}
+          </button>
           {onToggleFullscreen && (
             <button
               type="button"
@@ -279,6 +321,8 @@ export function RoomDrawer({
         </div>
       </div>
 
+      {controlsOpen && (
+      <div className="drawer-controls-panel" data-testid="drawer-controls-panel">
       <div className="drawer-controls">
         <button
           type="button"
@@ -412,10 +456,21 @@ export function RoomDrawer({
           </code>
         </div>
       )}
+      </div>
+      )}
 
       {mutationError && (
         <div className="inline-error" role="alert" data-testid="drawer-mutation-error">
-          {mutationError}
+          <span>{mutationError}</span>
+          <button
+            type="button"
+            className="inline-error-close"
+            onClick={() => setMutationError(null)}
+            aria-label="Dismiss error"
+            title="Dismiss"
+          >
+            ×
+          </button>
         </div>
       )}
 
@@ -553,6 +608,8 @@ export function RoomDrawer({
           { label: '↓', data: '\x1b[B' },
           { label: '←', data: '\x1b[D' },
           { label: '→', data: '\x1b[C' },
+          { label: 'PgUp', data: '\x1b[5~' },
+          { label: 'PgDn', data: '\x1b[6~' },
           { label: 'Enter', data: '\r' },
         ].map((k) => (
           <button
@@ -590,12 +647,14 @@ export function RoomDrawer({
         </button>
       </form>
 
-      <footer className="drawer-footer">
-        <span>Task: {room.task.name ?? 'none'} ({room.task.status})</span>
-        <span>Last out: {formatShortTime(room.activity.lastOutputAt)}</span>
-        <span>Files: {room.activity.filesChanged}</span>
-        {room.statusReason && <span>Reason: {room.statusReason}</span>}
-      </footer>
+      {controlsOpen && (
+        <footer className="drawer-footer">
+          <span>Task: {room.task.name ?? 'none'} ({room.task.status})</span>
+          <span>Last out: {formatShortTime(room.activity.lastOutputAt)}</span>
+          <span>Files: {room.activity.filesChanged}</span>
+          {room.statusReason && <span>Reason: {room.statusReason}</span>}
+        </footer>
+      )}
     </aside>
   );
 }

@@ -143,6 +143,31 @@ export class RoomStateMachine {
   }
 
   /**
+   * Returns true when an incoming 'activity' event will NOT transition room.status
+   * or clear pendingInput (i.e. pure output heartbeat).
+   */
+  isPureActivityHeartbeat(): boolean {
+    return (
+      this.state.status !== 'STALLED' &&
+      this.state.status !== 'STARTING' &&
+      this.awaitingResumeAfterPromptId === null
+    );
+  }
+
+  /**
+   * Refresh lastOutputAt in memory for stall detection without incrementing
+   * room.version or triggering a WebSocket patch.
+   */
+  touchActivityTimestamp(): void {
+    const nowIso = this.clock.nowIso();
+    this.state.activity = {
+      ...this.state.activity,
+      lastOutputAt: nowIso,
+      stallSuspected: false,
+    };
+  }
+
+  /**
    * Transition CLOSED/DONE/ERROR -> STARTING for a new runId.
    */
   beginStart(runId: string, adapter?: string): StateTransitionRecord {
